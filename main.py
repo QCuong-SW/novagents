@@ -56,6 +56,18 @@ def render_step(console: Console, step: AgentStep) -> None:
                 border_style=border,
             )
         )
+    elif step.action_type == "error":
+        content = (
+            f"[bold]Status:[/bold] {escape(step.thought)}\n"
+            f"[bold]Details:[/bold] {escape(step.observation or '')}"
+        )
+        console.print(
+            Panel(
+                content,
+                title=f"Step {step.iteration} • Error / Self-Correction",
+                border_style="red",
+            )
+        )
     else:
         content = f"[bold]Thought:[/bold] {escape(step.thought)}"
         console.print(
