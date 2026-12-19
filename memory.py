@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from agent import AgentAction
 from llm import LLMMessage
+
+if TYPE_CHECKING:
+    from agent import AgentAction
 
 MemoryKind = Literal[
     "user_task",

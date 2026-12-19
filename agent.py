@@ -1,15 +1,18 @@
-"""Agent Controller, AgentAction schema và vòng lặp Agent Loop cốt lõi.
-
-Stage 1: Định nghĩa Data Contract (AgentAction) và bộ parse/validate output từ LLM.
-"""
+"""Agent Controller, AgentAction schema và vòng lặp Agent Loop cốt lõi."""
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
+
+from llm import LLMClient
+from memory import Memory
+from prompts import build_system_prompt
+from tools import ToolExecutor, ToolRegistry, create_default_registry
 
 _CODE_FENCE_RE = re.compile(
     r"^\s*```(?:json)?\s*(.*?)\s*```\s*$",
@@ -81,6 +84,31 @@ class AgentAction(BaseModel):
         return self
 
 
+class AgentStep(BaseModel):
+    """Bản ghi chi tiết của một vòng lặp (dùng để hiển thị CLI và kiểm thử)."""
+
+    iteration: int
+    thought: str
+    action_type: Literal["tool_call", "final_answer"]
+    tool_name: str | None = None
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    observation: str | None = None
+    tool_success: bool | None = None
+    answer: str | None = None
+
+
+class AgentRunResult(BaseModel):
+    """Kết quả hoàn chỉnh sau khi NovaAgent kết thúc xử lý một task."""
+
+    task: str
+    final_answer: str
+    completed: bool
+    iterations: int
+    tool_calls: int
+    steps: list[AgentStep] = Field(default_factory=list)
+    stop_reason: Literal["final_answer", "max_iterations", "max_tool_calls", "error"]
+
+
 def _strip_code_fences(raw_text: str) -> str:
     """Loại bỏ markdown code fence (```json ... ```) nếu LLM vô tình bọc quanh JSON."""
     match = _CODE_FENCE_RE.match(raw_text)
@@ -109,3 +137,170 @@ def parse_agent_action(raw_text: str) -> AgentAction:
         return AgentAction.model_validate(payload)
     except ValidationError as exc:
         raise ActionParseError(f"AgentAction validation failed: {exc}") from exc
+
+
+class NovaAgent:
+    """Agent Controller điều phối vòng lặp: Reasoning -> Action -> Execution -> Observation -> Memory."""
+
+    def __init__(
+        self,
+        llm: LLMClient,
+        registry: ToolRegistry | None = None,
+        memory: Memory | None = None,
+        *,
+        executor: ToolExecutor | None = None,
+        max_iterations: int = 6,
+        max_tool_calls: int = 5,
+        tool_timeout_seconds: float = 10.0,
+    ) -> None:
+        if max_iterations < 1:
+            raise ValueError("max_iterations must be at least 1.")
+        if max_tool_calls < 0:
+            raise ValueError("max_tool_calls must be non-negative.")
+
+        self.llm = llm
+        self.registry = registry if registry is not None else create_default_registry()
+        self.memory = memory if memory is not None else Memory()
+        self.executor = (
+            executor
+            if executor is not None
+            else ToolExecutor(self.registry, timeout_seconds=tool_timeout_seconds)
+        )
+        self.max_iterations = max_iterations
+        self.max_tool_calls = max_tool_calls
+
+    @property
+    def system_prompt(self) -> str:
+        """System prompt hoàn chỉnh kèm danh sách tools hiện tại trong Registry."""
+        return build_system_prompt(self.registry.render_tools_prompt())
+
+    def run(
+        self,
+        task: str,
+        *,
+        reset_memory: bool = True,
+        on_step: Callable[[AgentStep], None] | None = None,
+    ) -> AgentRunResult:
+        """Thực thi Agent Loop tuần tự để hoàn thành nhiệm vụ của người dùng."""
+        cleaned_task = task.strip()
+        if not cleaned_task:
+            raise ValueError("Task must not be empty.")
+
+        if reset_memory:
+            self.memory.clear()
+
+        self.memory.add_user_task(cleaned_task)
+
+        steps: list[AgentStep] = []
+        tool_calls = 0
+        iterations = 0
+        system_prompt = self.system_prompt
+
+        for iteration in range(1, self.max_iterations + 1):
+            iterations = iteration
+            messages = self.memory.to_llm_messages()
+            raw_response = self.llm.generate(system_prompt, messages, json_mode=True)
+            action = parse_agent_action(raw_response)
+            self.memory.add_action(action)
+
+            if action.action_type == "final_answer":
+                assert action.answer is not None
+                self.memory.add_final_answer(action.answer)
+                step = AgentStep(
+                    iteration=iteration,
+                    thought=action.thought,
+                    action_type="final_answer",
+                    answer=action.answer,
+                )
+                steps.append(step)
+                if on_step is not None:
+                    on_step(step)
+                return AgentRunResult(
+                    task=cleaned_task,
+                    final_answer=action.answer,
+                    completed=True,
+                    iterations=iterations,
+                    tool_calls=tool_calls,
+                    steps=steps,
+                    stop_reason="final_answer",
+                )
+
+            # action_type == "tool_call"
+            assert action.tool_name is not None
+
+            if tool_calls >= self.max_tool_calls:
+                limit_msg = (
+                    f"Tool call limit reached ({self.max_tool_calls}). "
+                    "Do not call additional tools; provide your final_answer now."
+                )
+                self.memory.add_error(
+                    limit_msg,
+                    source="agent_guard",
+                    tool_name=action.tool_name,
+                )
+                step = AgentStep(
+                    iteration=iteration,
+                    thought=action.thought,
+                    action_type="tool_call",
+                    tool_name=action.tool_name,
+                    arguments=action.arguments,
+                    observation=limit_msg,
+                    tool_success=False,
+                )
+                steps.append(step)
+                if on_step is not None:
+                    on_step(step)
+
+                if iteration == self.max_iterations:
+                    return AgentRunResult(
+                        task=cleaned_task,
+                        final_answer=(
+                            f"NOVA reached the maximum tool call limit ({self.max_tool_calls}) "
+                            "without producing a final answer."
+                        ),
+                        completed=False,
+                        iterations=iterations,
+                        tool_calls=tool_calls,
+                        steps=steps,
+                        stop_reason="max_tool_calls",
+                    )
+                continue
+
+            tool_calls += 1
+            tool_result = self.executor.execute(action.tool_name, action.arguments)
+            if tool_result.success:
+                self.memory.add_observation(action.tool_name, tool_result.output)
+                observation_text = tool_result.output
+            else:
+                observation_text = tool_result.error or "Unknown tool execution error."
+                self.memory.add_error(
+                    observation_text,
+                    source="tool_execution",
+                    tool_name=action.tool_name,
+                )
+
+            step = AgentStep(
+                iteration=iteration,
+                thought=action.thought,
+                action_type="tool_call",
+                tool_name=action.tool_name,
+                arguments=action.arguments,
+                observation=observation_text,
+                tool_success=tool_result.success,
+            )
+            steps.append(step)
+            if on_step is not None:
+                on_step(step)
+
+        return AgentRunResult(
+            task=cleaned_task,
+            final_answer=(
+                f"NOVA reached the maximum number of iterations ({self.max_iterations}) "
+                "without producing a final answer."
+            ),
+            completed=False,
+            iterations=iterations,
+            tool_calls=tool_calls,
+            steps=steps,
+            stop_reason="max_iterations",
+        )
