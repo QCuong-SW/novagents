@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from llm import LLMClient
+from llm import LLMClient, LLMError
 from memory import Memory
 from prompts import build_system_prompt
 from tools import ToolExecutor, ToolRegistry, create_default_registry
@@ -89,7 +89,7 @@ class AgentStep(BaseModel):
 
     iteration: int
     thought: str
-    action_type: Literal["tool_call", "final_answer"]
+    action_type: Literal["tool_call", "final_answer", "error"]
     tool_name: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     observation: str | None = None
@@ -152,11 +152,17 @@ class NovaAgent:
         max_iterations: int = 6,
         max_tool_calls: int = 5,
         tool_timeout_seconds: float = 10.0,
+        max_consecutive_parse_errors: int = 2,
+        max_consecutive_tool_errors: int = 3,
     ) -> None:
         if max_iterations < 1:
             raise ValueError("max_iterations must be at least 1.")
         if max_tool_calls < 0:
             raise ValueError("max_tool_calls must be non-negative.")
+        if max_consecutive_parse_errors < 1:
+            raise ValueError("max_consecutive_parse_errors must be at least 1.")
+        if max_consecutive_tool_errors < 1:
+            raise ValueError("max_consecutive_tool_errors must be at least 1.")
 
         self.llm = llm
         self.registry = registry if registry is not None else create_default_registry()
@@ -168,6 +174,8 @@ class NovaAgent:
         )
         self.max_iterations = max_iterations
         self.max_tool_calls = max_tool_calls
+        self.max_consecutive_parse_errors = max_consecutive_parse_errors
+        self.max_consecutive_tool_errors = max_consecutive_tool_errors
 
     @property
     def system_prompt(self) -> str:
@@ -181,7 +189,7 @@ class NovaAgent:
         reset_memory: bool = True,
         on_step: Callable[[AgentStep], None] | None = None,
     ) -> AgentRunResult:
-        """Thực thi Agent Loop tuần tự để hoàn thành nhiệm vụ của người dùng."""
+        """Thực thi Agent Loop tuần tự với self-correction và các guardrails an toàn."""
         cleaned_task = task.strip()
         if not cleaned_task:
             raise ValueError("Task must not be empty.")
@@ -194,13 +202,71 @@ class NovaAgent:
         steps: list[AgentStep] = []
         tool_calls = 0
         iterations = 0
+        consecutive_parse_errors = 0
+        consecutive_tool_errors = 0
         system_prompt = self.system_prompt
 
         for iteration in range(1, self.max_iterations + 1):
             iterations = iteration
             messages = self.memory.to_llm_messages()
-            raw_response = self.llm.generate(system_prompt, messages, json_mode=True)
-            action = parse_agent_action(raw_response)
+
+            try:
+                raw_response = self.llm.generate(system_prompt, messages, json_mode=True)
+            except LLMError as exc:
+                err_msg = str(exc)
+                step = AgentStep(
+                    iteration=iteration,
+                    thought="LLM API request failed.",
+                    action_type="error",
+                    observation=err_msg,
+                    tool_success=False,
+                )
+                steps.append(step)
+                if on_step is not None:
+                    on_step(step)
+                return AgentRunResult(
+                    task=cleaned_task,
+                    final_answer=f"NOVA stopped due to an LLM error: {err_msg}",
+                    completed=False,
+                    iterations=iterations,
+                    tool_calls=tool_calls,
+                    steps=steps,
+                    stop_reason="error",
+                )
+
+            try:
+                action = parse_agent_action(raw_response)
+            except ActionParseError as exc:
+                consecutive_parse_errors += 1
+                err_msg = str(exc)
+                self.memory.add_error(err_msg, source="action_parser")
+                step = AgentStep(
+                    iteration=iteration,
+                    thought="LLM returned invalid JSON action; requesting self-correction.",
+                    action_type="error",
+                    observation=err_msg,
+                    tool_success=False,
+                )
+                steps.append(step)
+                if on_step is not None:
+                    on_step(step)
+
+                if consecutive_parse_errors >= self.max_consecutive_parse_errors:
+                    return AgentRunResult(
+                        task=cleaned_task,
+                        final_answer=(
+                            f"NOVA stopped after {consecutive_parse_errors} consecutive "
+                            f"invalid JSON responses: {err_msg}"
+                        ),
+                        completed=False,
+                        iterations=iterations,
+                        tool_calls=tool_calls,
+                        steps=steps,
+                        stop_reason="error",
+                    )
+                continue
+
+            consecutive_parse_errors = 0
             self.memory.add_action(action)
 
             if action.action_type == "final_answer":
@@ -269,9 +335,11 @@ class NovaAgent:
             tool_calls += 1
             tool_result = self.executor.execute(action.tool_name, action.arguments)
             if tool_result.success:
+                consecutive_tool_errors = 0
                 self.memory.add_observation(action.tool_name, tool_result.output)
                 observation_text = tool_result.output
             else:
+                consecutive_tool_errors += 1
                 observation_text = tool_result.error or "Unknown tool execution error."
                 self.memory.add_error(
                     observation_text,
@@ -291,6 +359,20 @@ class NovaAgent:
             steps.append(step)
             if on_step is not None:
                 on_step(step)
+
+            if not tool_result.success and consecutive_tool_errors >= self.max_consecutive_tool_errors:
+                return AgentRunResult(
+                    task=cleaned_task,
+                    final_answer=(
+                        f"NOVA stopped after {consecutive_tool_errors} consecutive tool errors. "
+                        f"Last error: {observation_text}"
+                    ),
+                    completed=False,
+                    iterations=iterations,
+                    tool_calls=tool_calls,
+                    steps=steps,
+                    stop_reason="error",
+                )
 
         return AgentRunResult(
             task=cleaned_task,
