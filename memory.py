@@ -77,7 +77,7 @@ class Memory:
             raise ValueError("tool_name must not be empty.")
 
         cleaned_result = result.strip() if result and result.strip() else "(empty output)"
-        formatted = f"[OBSERVATION] Tool '{cleaned_name}' returned:\n{cleaned_result}"
+        formatted = f"Observation ({cleaned_name}): {cleaned_result}"
         entry = MemoryEntry(
             kind="observation",
             content=formatted,

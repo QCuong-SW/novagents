@@ -157,7 +157,7 @@ pip install -r requirements.txt
 3. Mở `.env` và điền thông tin:
    ```env
    GEMINI_API_KEY=AIzaSy...your_real_api_key...
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.1-flash-lite
    ```
 
 > **Lưu ý bảo mật:** File `.env` đã được chặn bởi `.gitignore`. Không bao giờ commit API key lên Git.
@@ -205,7 +205,7 @@ Các lệnh hỗ trợ trong chế độ REPL:
 
 ```text
 ╭───────────── NOVA – Mini Autonomous Agent v1.0 ─────────────╮
-│ Model: gemini-2.5-flash | Tools: calculator, datetime, ...  │
+│ Model: gemini-3.1-flash-lite | Tools: calculator, datetime, ... │
 │ Commands: /tools, /help, exit                               │
 ╰─────────────────────────────────────────────────────────────╯
 
@@ -300,7 +300,7 @@ pytest tests/test_agent.py -v
 
 ### A. Data Contract (`agent.py`)
 
-Mỗi phản hồi của Gemini đều chạy ở chế độ `response_mime_type="application/json"` và phải vượt qua `parse_agent_action()` → `AgentAction(BaseModel)`:
+Mỗi phản hồi của Gemini được yêu cầu xuất JSON thuần qua System Prompt (hỗ trợ tùy chọn `use_json_mode=True` nếu cần) và phải vượt qua `parse_agent_action()` → `AgentAction(BaseModel)`:
 
 **1. Gọi công cụ (`tool_call`):**
 ```json
