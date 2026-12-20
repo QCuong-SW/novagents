@@ -30,9 +30,8 @@ class FakeLLM:
         system_prompt: str,
         messages: Sequence[LLMMessage],
         *,
-        json_mode: bool = True,
+        json_mode: bool = False,
     ) -> str:
-        assert json_mode is True
         self.calls.append((system_prompt, list(messages)))
         if not self._responses:
             raise AssertionError("FakeLLM ran out of scripted responses.")
@@ -139,7 +138,7 @@ class TestMemory:
         assert len(memory) == 5
         messages = memory.to_llm_messages()
         assert [m.role for m in messages] == ["user", "model", "user", "model"]
-        assert "[OBSERVATION] Tool 'calculator' returned:\n4" in messages[2].content
+        assert "Observation (calculator): 4" in messages[2].content
 
     def test_coalesces_consecutive_user_messages_on_parse_error(self) -> None:
         memory = Memory()

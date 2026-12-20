@@ -12,7 +12,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 _PLACEHOLDER_KEYS = {"", "your_api_key", "your_api_key_here"}
 RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 _RETRYABLE_EXC_NAMES = frozenset(
@@ -56,7 +56,7 @@ class LLMClient(Protocol):
         system_prompt: str,
         messages: Sequence[LLMMessage],
         *,
-        json_mode: bool = True,
+        json_mode: bool = False,
     ) -> str:
         """Sinh phản hồi dạng chuỗi từ system prompt và danh sách messages."""
         ...
@@ -144,7 +144,7 @@ class GeminiLLM:
         system_prompt: str,
         messages: Sequence[LLMMessage],
         *,
-        json_mode: bool = True,
+        json_mode: bool = False,
     ) -> str:
         """Gọi Gemini generate_content với timeout và exponential backoff retry cho lỗi tạm thời."""
         if not messages:
@@ -190,7 +190,20 @@ class GeminiLLM:
 
             text = (response.text or "").strip()
             if not text:
-                raise LLMError("Gemini API returned an empty text response.")
+                finish_reason = None
+                if getattr(response, "candidates", None):
+                    finish_reason = getattr(response.candidates[0], "finish_reason", None)
+                detail = f" (finish_reason={finish_reason})" if finish_reason else ""
+                empty_exc = LLMTransientError(
+                    f"Gemini API returned an empty text response{detail}."
+                )
+                last_exc = empty_exc
+                if attempt < self.max_retries:
+                    delay = self.retry_backoff_seconds * (2**attempt)
+                    if delay > 0:
+                        self._sleep(delay)
+                    continue
+                raise empty_exc
             return text
 
         raise LLMTransientError(

@@ -154,6 +154,7 @@ class NovaAgent:
         tool_timeout_seconds: float = 10.0,
         max_consecutive_parse_errors: int = 2,
         max_consecutive_tool_errors: int = 3,
+        use_json_mode: bool = False,
     ) -> None:
         if max_iterations < 1:
             raise ValueError("max_iterations must be at least 1.")
@@ -176,6 +177,7 @@ class NovaAgent:
         self.max_tool_calls = max_tool_calls
         self.max_consecutive_parse_errors = max_consecutive_parse_errors
         self.max_consecutive_tool_errors = max_consecutive_tool_errors
+        self.use_json_mode = use_json_mode
 
     @property
     def system_prompt(self) -> str:
@@ -211,7 +213,11 @@ class NovaAgent:
             messages = self.memory.to_llm_messages()
 
             try:
-                raw_response = self.llm.generate(system_prompt, messages, json_mode=True)
+                raw_response = self.llm.generate(
+                    system_prompt,
+                    messages,
+                    json_mode=self.use_json_mode,
+                )
             except LLMError as exc:
                 err_msg = str(exc)
                 step = AgentStep(
