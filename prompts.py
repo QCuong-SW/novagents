@@ -41,12 +41,22 @@ No external tools are currently registered. Solve the task directly and return "
 """
 
 
-def build_system_prompt(tools_description: str | None = None) -> str:
-    """Tạo system prompt hoàn chỉnh cho NOVA, tự động chèn danh sách tools nếu có."""
+def build_system_prompt(
+    tools_description: str | None = None,
+    *,
+    role_instruction: str | None = None,
+) -> str:
+    """Tạo system prompt hoàn chỉnh cho NOVA, tự động chèn vai trò chuyên biệt và danh sách tools."""
+    sections = [BASE_SYSTEM_PROMPT.strip()]
+
+    cleaned_role = (role_instruction or "").strip()
+    if cleaned_role:
+        sections.append(f"## Role & Specialization\n{cleaned_role}")
+
     cleaned_tools = (tools_description or "").strip()
     if cleaned_tools:
-        tools_section = f"## Available Tools\n{cleaned_tools}\n"
+        sections.append(f"## Available Tools\n{cleaned_tools}")
     else:
-        tools_section = NO_TOOLS_SECTION
+        sections.append(NO_TOOLS_SECTION.strip())
 
-    return f"{BASE_SYSTEM_PROMPT.strip()}\n\n{tools_section.strip()}\n"
+    return "\n\n".join(sections) + "\n"
