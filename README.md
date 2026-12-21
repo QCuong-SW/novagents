@@ -1,6 +1,7 @@
-# NOVA – Mini Autonomous Agent (v1.0)
+# NOVA – Autonomous Agent (v1.0 Single Agent & v2.0 Multi-Agent)
 
-> Tự xây dựng một **Mini Autonomous Agent** từ con số 0 bằng **Python 3.12+** và **Google Gemini API (`google-genai`)** — không sử dụng LangChain, LangGraph hay bất kỳ framework Agent có sẵn nào.
+> Tự xây dựng hệ thống **AI Agent từ con số 0** bằng **Python 3.12+** và **Google Gemini API (`google-genai`)** — không sử dụng LangChain, LangGraph hay framework Agent có sẵn.
+> Hỗ trợ cả **v1.0 (Single Agent)** để học trọn lõi Agent Loop và **v2.0 (Multi-Agent Cha – Con)** chuyên cho **Coding & Automation an toàn** trong sandbox.
 
 ---
 
@@ -9,28 +10,22 @@
 1. [Giới thiệu](#1-giới-thiệu)
 2. [Kiến trúc hệ thống](#2-kiến-trúc-hệ-thống)
 3. [Cách sử dụng chi tiết](#3-cách-sử-dụng-chi-tiết)
-4. [Chi tiết kỹ thuật](#4-chi-tiết-kỹ-thuật)
+4. [Chi tiết kỹ thuật & Mở rộng](#4-chi-tiết-kỹ-thuật--mở-rộng)
 
 ---
 
 ## 1. Giới thiệu
 
-### NOVA là gì?
+**NOVA** được xây dựng qua 2 phiên bản nối tiếp nhau mà không đập đi viết lại lõi:
 
-**NOVA** không phải là một chatbot gọi API đơn lượt. Nó là một **Autonomous Agent thu nhỏ** có khả năng tự suy luận theo từng bước, lựa chọn công cụ phù hợp, quan sát kết quả trả về từ công cụ, tự sửa lỗi khi gặp sự cố và lặp lại quá trình đó cho đến khi hoàn thành nhiệm vụ nhiều bước (multi-step reasoning).
-
-Dự án được thiết kế theo tư duy cốt lõi giống các agent gọn nhẹ như `smolagents`, nhưng viết hoàn toàn thuần Python để người học nắm chắc từng dòng code bên trong thay vì coi Agent là "hộp đen".
-
-### 6 thành phần cốt lõi trong NOVA
-
-| # | Thành phần | Vai trò trong NOVA |
-|---|---|---|
-| 1 | **LLM Reasoning** | Nhận ngữ cảnh hiện tại và quyết định bước tiếp theo (`thought` + `action_type`). |
-| 2 | **Agent Loop** | Điều phối vòng lặp *Reasoning → Action → Execution → Observation → Memory*. |
-| 3 | **Tool Calling** | Chọn công cụ phù hợp trong allowlist cùng tham số đúng JSON Schema. |
-| 4 | **Tool Execution** | Validate tham số bằng Pydantic (`extra="forbid"`) và chạy có giới hạn timeout. |
-| 5 | **Observation** | Thu thập kết quả (hoặc lỗi) từ tool để đưa ngược lại cho LLM đánh giá. |
-| 6 | **Memory** | Lưu lịch sử hành động/quan sát trong RAM và định dạng thành multi-turn context. |
+- **NOVA v1.0 (Single Agent)**: 1 bộ não (`NovaAgent`) nắm trọn 6 thành phần cốt lõi — *LLM Reasoning, Agent Loop, Tool Calling, Tool Execution, Observation, Memory* — kèm 3 tools mặc định (`calculator`, `datetime`, `text_analyzer`).
+- **NOVA v2.0 (Multi-Agent Cha – Con)**: Nhân bản chính lõi `NovaAgent` theo mô hình **Orchestrator – Workers (Agent-as-a-Tool)** phổ biến (tương tự `smolagents`, OpenAI Agents SDK):
+  - **1 Agent Cha (`manager`)**: lập kế hoạch, chia nhỏ bài toán, giao việc cho đúng Con, điều phối vòng lặp sửa lỗi và tổng hợp câu trả lời cuối.
+  - **4 Agent Con chuyên biệt** theo nguyên tắc quyền tối thiểu (*Least Privilege*):
+    1. `research_agent` *(READ_ONLY)* — khám phá cấu trúc thư mục, tìm kiếm & đọc code.
+    2. `coder_agent` *(WRITE + HITL)* — tạo mới và chỉnh sửa code trong sandbox.
+    3. `qa_agent` *(EXECUTE + HITL)* — chạy `pytest`, `unittest`, `git diff/status` để xác nhận kết quả.
+    4. `utility_agent` *(READ_ONLY)* — tính toán, ngày giờ và thống kê văn bản (kế thừa v1).
 
 ### Công nghệ sử dụng
 
@@ -40,8 +35,8 @@ Dự án được thiết kế theo tư duy cốt lõi giống các agent gọn 
 | LLM & SDK | Google Gemini API (`google-genai`) |
 | Schema & Validation | Pydantic v2 |
 | Cấu hình môi trường | `python-dotenv` |
-| Giao diện dòng lệnh | `Rich` |
-| Kiểm thử | `pytest` (71 tests chạy hoàn toàn offline) |
+| Giao diện dòng lệnh | `Rich` (Tree/Panel thụt lề Cha → Con + HITL prompt) |
+| Kiểm thử | `pytest` (toàn bộ suite chạy **offline**, không tốn API quota) |
 
 ---
 
@@ -51,71 +46,69 @@ Dự án được thiết kế theo tư duy cốt lõi giống các agent gọn 
 
 > **Gemini quyết định hành động — NOVA kiểm soát toàn bộ việc thực thi.**
 
-LLM không bao giờ được phép chạy code Python tùy ý hay tự ý chạm vào hệ thống. Mọi hành động từ Gemini đều đi qua lớp kiểm duyệt của NOVA (JSON parser → Pydantic validation → Allowlist check → Schema validation → Timeout executor).
-
-### Sơ đồ luồng hoạt động (Agent Loop)
+### Sơ đồ Multi-Agent Cha – Con (v2.0)
 
 ```text
-                           USER TASK
-                               │
-                               ▼
-                 ┌───────────────────────────┐
-                 │     NOVA Agent Core       │◄─────────────────────────────┐
-                 │        (agent.py)         │                              │
-                 └─────────────┬─────────────┘                              │
-                               │ Memory.to_llm_messages()                   │
-                               ▼                                            │
-                 ┌───────────────────────────┐                              │
-                 │   Gemini API + Retries    │                              │
-                 │         (llm.py)          │                              │
-                 └─────────────┬─────────────┘                              │
-                               │ Raw JSON String                            │
-                               ▼                                            │
-                 ┌───────────────────────────┐   Invalid JSON / Schema      │
-                 │  parse_agent_action()     ├───────────────────────┐      │
-                 │   (Pydantic Validator)    │                       │      │
-                 └─────────────┬─────────────┘                       │      │
-                               │ Valid AgentAction                   │      │
-                ┌──────────────┴──────────────┐                      │      │
-                ▼                             ▼                      │      │
-          tool_call                     final_answer                 │      │
-                │                             │                      │      │
-                ▼                             ▼                      │      │
-   Allowlist + Schema Check          Save Final Answer               │      │
-          (tools.py)                          │                      │      │
-                │                             ▼                      │      │
-                ▼                     Return AgentRunResult          │      │
-     Safe Execution (10s)                                            │      │
-                │                                                    │      │
-                ▼                                                    ▼      │
-       Observation / Error ──────────────────────────► Memory Update ───────┘
-                                                         (memory.py)
+                                 USER TASK
+                                     │
+                                     ▼
+                    ┌────────────────────────────────┐
+                    │   ManagerAgent (Cha / Lead)    │
+                    │  • Lập kế hoạch & chia việc    │
+                    │  • Điều phối vòng Coder ↔ QA   │
+                    │  • Tổng hợp kết quả cuối       │
+                    └───────────────┬────────────────┘
+                                    │ Gọi Con như gọi Tool (SubAgentTool)
+          ┌─────────────────────────┼─────────────────────────┬────────────────────┐
+          ▼                         ▼                         ▼                    ▼
+┌───────────────────┐     ┌───────────────────┐     ┌───────────────────┐  ┌──────────────────┐
+│  research_agent   │     │    coder_agent    │     │     qa_agent      │  │  utility_agent   │
+│    (READ_ONLY)    │     │  (WRITE + HITL)   │     │ (EXECUTE + HITL)  │  │   (READ_ONLY)    │
+├───────────────────┤     ├───────────────────┤     ├───────────────────┤  ├──────────────────┤
+│ • list_files      │     │ • read_file       │     │ • read_file       │  │ • calculator     │
+│ • read_file       │     │ • write_file      │     │ • run_safe_cmd    │  │ • datetime       │
+│ • search_code     │     │ • edit_file       │     │   (pytest/git)    │  │ • text_analyzer  │
+└─────────┬─────────┘     └─────────┬─────────┘     └─────────┬─────────┘  └────────┬─────────┘
+          └─────────────────────────┴────────────┬────────────┴─────────────────────┘
+                                                 ▼
+                            ┌────────────────────────────────────────┐
+                            │   Security & Runtime Guardrails        │
+                            │ • WorkspaceGuard (khóa trong sandbox/) │
+                            │ • PermissionLevel + HITL [y/N]         │
+                            │ • ExecutionBudget (depth/cycle/quota)  │
+                            │ • Hierarchical AgentEvent (Rich Tree)  │
+                            └────────────────────────────────────────┘
 ```
 
-> **Tại sao Agent phải quay lại LLM sau khi nhận Observation?**
-> Vì công cụ chỉ trả về dữ liệu thô cho **1 bước nhỏ** (ví dụ `5050`), không biết mục tiêu tổng thể của người dùng là gì. Khi đưa Observation ngược lại Memory rồi gọi lại Gemini, LLM mới biết cần thực hiện tiếp bước thứ 2 (`5050 ** 2` → `25502500`) hay đã đủ dữ kiện để tổng hợp `final_answer`.
-
-### Kiến trúc phân tầng & Cấu trúc dự án
-
-Các module được thiết kế theo tầng từ dưới lên (bottom-up), sử dụng **Dependency Injection** để tách biệt hoàn toàn giữa logic Agent, tầng gọi API và giao diện CLI:
+### Cấu trúc thư mục
 
 ```text
 novagents/
-├── main.py            # Tầng Presentation: CLI giao diện Rich (Single-shot & REPL)
-├── agent.py           # Tầng Orchestration: AgentAction, parser & NovaAgent Loop
-├── tools.py           # Tầng Execution: Tool interface, Registry allowlist, Executor & 3 tools
-├── memory.py          # Tầng State: Structured In-memory history & Gemini message formatter
-├── prompts.py         # Tầng Prompt: System prompt & quy chuẩn JSON Action
-├── llm.py             # Tầng Transport: LLMClient Protocol & GeminiLLM (timeout + retry)
-├── tests/
+├── main.py                     # CLI hỗ trợ --mode multi|single, --workspace, --auto-approve, HITL
+├── agent.py                    # Lõi NovaAgent, AgentAction, ExecutionBudget, AgentEvent
+├── llm.py                      # LLMClient Protocol & GeminiLLM (timeout + retry backoff)
+├── memory.py                   # In-memory history cô lập cho từng Agent + Gemini role formatter
+├── prompts.py                  # System prompt gốc + hỗ trợ role_instruction theo vai
+├── tools.py                    # Tool, PermissionLevel, ApprovalHandler, ToolRegistry, ToolExecutor & 3 tools v1
+├── toolkit/                    # Kho tool mở rộng — dễ thêm Web/Git/DB/MCP về sau
 │   ├── __init__.py
-│   ├── test_agent.py  # Kiểm thử Contract, Memory, LLM retry, Multi-step Loop & CLI
-│   └── test_tools.py  # Kiểm thử 3 tools, bảo mật AST, Allowlist & Timeout
-├── .env.example       # Mẫu biến môi trường (track trên Git)
-├── .env               # API key cục bộ (bị .gitignore chặn tuyệt đối)
-├── .gitignore         # Chặn secrets, venv, cache, logs, IDE/OS files
-├── requirements.txt   # Danh sách dependencies
-└── README.md
+│   ├── subagent_tool.py        # SubAgentTool: bọc NovaAgent Con thành Tool + SubAgentReport cô lập context
+│   ├── workspace_guard.py      # Chốt chặn sandbox (chống ../, đường dẫn tuyệt đối, .env, .git, *.key)
+│   ├── filesystem_tools.py     # list_files, read_file, search_code, write_file, edit_file
+│   └── command_tools.py        # run_safe_command (shell=False, allowlist pytest/python/git read-only)
+├── agents/                     # Đội hình Multi-Agent v2
+│   ├── __init__.py
+│   ├── role_prompts.py         # Prompt chuyên biệt cho Manager, Research, Coder, QA, Utility
+│   ├── specialists.py          # Factory 4 Con theo nguyên tắc Least Privilege
+│   └── manager.py              # Factory ManagerAgent + MultiAgentSystem (hỗ trợ model routing Cha/Con)
+├── tests/
+│   ├── test_tools.py           # Unit tests 3 tools v1, bảo mật AST & timeout
+│   ├── test_agent.py           # Unit & loop tests Single Agent, Memory, LLM retry & CLI v1
+│   ├── test_coding_tools.py    # Unit tests WorkspaceGuard, 5 filesystem tools, safe command & HITL
+│   └── test_multi_agent.py     # Integration tests Cha–Con, Coder↔QA loop, cycle/depth/budget & CLI v2
+├── .env.example
+├── .gitignore                  # Chặn .env*, .venv/, sandbox/, logs/, cache...
+└── requirements.txt
 ```
 
 ---
@@ -125,275 +118,140 @@ novagents/
 ### Bước 1: Cài đặt môi trường
 
 #### Windows PowerShell
-
 ```powershell
-# 1. Clone repo (nếu chưa có)
 git clone https://github.com/QCuong-SW/novagents.git
 cd novagents
-
-# 2. Tạo và kích hoạt virtual environment
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-
-# 3. Cài đặt thư viện
 pip install -r requirements.txt
 ```
 
 #### macOS / Linux
-
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Bước 2: Cấu hình Gemini API Key
+### Bước 2: Cấu hình `.env`
 
-1. Tạo API Key tại [Google AI Studio](https://aistudio.google.com/apikey).
-2. Tạo file `.env` từ mẫu `.env.example` (nếu chưa có):
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-3. Mở `.env` và điền thông tin:
-   ```env
-   GEMINI_API_KEY=AIzaSy...your_real_api_key...
-   GEMINI_MODEL=gemini-3.1-flash-lite
-   ```
+```powershell
+Copy-Item .env.example .env
+```
 
-> **Lưu ý bảo mật:** File `.env` đã được chặn bởi `.gitignore`. Không bao giờ commit API key lên Git.
+Mở `.env` và điền `GEMINI_API_KEY` lấy từ [Google AI Studio](https://aistudio.google.com/apikey):
+
+```env
+GEMINI_API_KEY=your_actual_gemini_api_key
+GEMINI_MODEL=gemini-3.1-flash-lite
+
+# Tùy chọn tách riêng model cho Cha (suy luận mạnh) và Con (nhanh/rẻ)
+# GEMINI_MANAGER_MODEL=gemini-3.1-flash-lite
+# GEMINI_WORKER_MODEL=gemini-3.1-flash-lite
+```
 
 ---
 
-### Bước 3: Chạy NOVA trên CLI
+### Bước 3: Chạy NOVA v2 (Multi-Agent Mode — mặc định)
 
-NOVA hỗ trợ **2 chế độ chạy**:
+Mặc định NOVA khóa toàn bộ Coding Tools trong thư mục **`./sandbox`** (tự tạo nếu chưa có và được `.gitignore` bỏ qua để bảo vệ máy thật), đồng thời bật **HITL `[y/N]`** hỏi duyệt trước mọi lệnh ghi file hoặc chạy command.
 
-#### Chế độ A — Chạy 1 lệnh trực tiếp (Single-shot)
-
-Phù hợp để test nhanh từng tác vụ từ terminal:
-
+#### Chạy 1 nhiệm vụ trực tiếp (Single-shot)
 ```powershell
-# 1. Tính toán đơn (gọi Calculator)
-python main.py "125 * 8 + 50"
+# Coding trong sandbox (có hỏi duyệt [y/N] trước mỗi lần sửa file / chạy pytest)
+python main.py "Tạo file math_utils.py có hàm factorial(n) và test_math_utils.py rồi chạy pytest xác nhận."
 
-# 2. Lấy ngày giờ hiện tại (gọi DateTime)
-python main.py "Lấy ngày giờ hiện tại theo múi giờ +07:00"
+# Chỉ định thư mục workspace riêng và bật tự duyệt trong sandbox
+python main.py --workspace ./sandbox/my_app --auto-approve "Tìm và sửa bug trong calc.py rồi chạy pytest xác nhận."
 
-# 3. Phân tích văn bản (gọi Text Analyzer)
-python main.py "Phân tích đoạn văn bản: NOVA là một Agent nhỏ. NOVA giúp học Agent Loop!"
-
-# 4. Nhiệm vụ nhiều bước (Multi-step Tool Calling)
-python main.py "Tính tổng từ 1 đến 100, sau đó bình phương kết quả."
+# Nhiệm vụ tính toán / phân tích chữ (Manager tự giao cho utility_agent)
+python main.py "Đếm số từ trong 'NOVA v2 Multi-Agent' rồi nhân số từ với 125."
 ```
 
-#### Chế độ B — Tương tác liên tục (Interactive REPL)
-
+#### Chạy chế độ tương tác (Interactive REPL)
 ```powershell
 python main.py
 ```
 
-Các lệnh hỗ trợ trong chế độ REPL:
-
-| Lệnh | Tác dụng |
-|---|---|
-| `<nhiệm vụ bất kỳ>` | Giao task cho NOVA xử lý theo vòng lặp Agent Loop |
-| `/tools` | Hiển thị bảng danh sách các tool đang có trong allowlist |
-| `/help` | Xem hướng dẫn sử dụng nhanh |
-| `exit` / `quit` / `Ctrl+C` | Thoát chương trình |
-
-#### Minh họa kết quả chạy Multi-step trên CLI
-
-```text
-╭───────────── NOVA – Mini Autonomous Agent v1.0 ─────────────╮
-│ Model: gemini-3.1-flash-lite | Tools: calculator, datetime, ... │
-│ Commands: /tools, /help, exit                               │
-╰─────────────────────────────────────────────────────────────╯
-
-You> Tính tổng từ 1 đến 100, sau đó bình phương kết quả.
-
-╭─────────────────── Step 1 • Tool Call ──────────────────────╮
-│ Thought: Dùng công thức Gauss để tính tổng từ 1 đến 100.    │
-│ Action: calculator({"expression": "100 * 101 / 2"})         │
-│ Observation (OK): 5050                                      │
-╰─────────────────────────────────────────────────────────────╯
-╭─────────────────── Step 2 • Tool Call ──────────────────────╮
-│ Thought: Tiếp theo bình phương kết quả 5050 vừa thu được.   │
-│ Action: calculator({"expression": "5050 ** 2"})             │
-│ Observation (OK): 25502500                                  │
-╰─────────────────────────────────────────────────────────────╯
-╭─────────────── Step 3 • Reasoning Complete ─────────────────╮
-│ Thought: Đã có kết quả cuối cùng, trả lời cho người dùng.   │
-╰─────────────────────────────────────────────────────────────╯
-╭─────────────────── NOVA • Final Answer ─────────────────────╮
-│ Kết quả là 25,502,500.                                      │
-╰────────────── iterations=3 | tool_calls=2 ──────────────────╯
-```
+Lệnh hỗ trợ trong REPL Multi-Agent:
+- `/agents` — xem bảng đội hình 4 Con, quyền hạn và danh sách tool từng Con.
+- `/help` — xem hướng dẫn nhanh.
+- `exit` / `quit` — thoát chương trình.
 
 ---
 
-### Bước 4: Sử dụng NOVA như thư viện Python (Programmatic API)
-
-Bạn có thể nhúng `NovaAgent` vào script khác, lắng nghe từng bước qua `on_step`, hoặc đăng ký thêm tool tùy chỉnh:
-
-```python
-from pydantic import BaseModel, ConfigDict
-from agent import AgentStep, NovaAgent
-from llm import GeminiLLM
-from tools import Tool, create_default_registry
-
-
-class ReverseInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    text: str
-
-
-class ReverseTool(Tool):
-    name = "reverse_text"
-    description = "Reverse a given string."
-    input_schema = ReverseInput
-
-    def execute(self, params: BaseModel) -> str:
-        assert isinstance(params, ReverseInput)
-        return params.text[::-1]
-
-
-registry = create_default_registry()
-registry.register(ReverseTool())
-
-agent = NovaAgent(
-    llm=GeminiLLM(),
-    registry=registry,
-    max_iterations=6,
-    max_tool_calls=5,
-)
-
-
-def log_step(step: AgentStep) -> None:
-    print(f"[Step {step.iteration}] {step.action_type} -> {step.tool_name or 'DONE'}")
-
-
-result = agent.run("Đảo ngược chuỗi 'NOVA Agent'", on_step=log_step)
-print("Completed:", result.completed)
-print("Answer:", result.final_answer)
-```
-
----
-
-### Bước 5: Chạy bộ kiểm thử tự động (Pytest)
-
-Toàn bộ **71 test cases** chạy hoàn toàn **offline** (dùng `FakeLLM` + Dependency Injection, không tốn quota Gemini API):
+### Bước 4: Chạy NOVA v1 (Single Agent Mode)
 
 ```powershell
-# Chạy toàn bộ test suite
+# Single-shot v1
+python main.py --mode single "Tính tổng từ 1 đến 100, sau đó bình phương kết quả."
+
+# REPL v1 (hỗ trợ /tools, /help, exit)
+python main.py --mode single
+```
+
+---
+
+### Bước 5: Chạy bộ kiểm thử tự động (Pytest — 100% Offline)
+
+```powershell
+# Chạy toàn bộ test suite (v1 + v2)
 pytest -v
 
-# Chạy riêng test cho Tools
-pytest tests/test_tools.py -v
-
-# Chạy riêng test cho Agent Loop, Memory & LLM Retry
-pytest tests/test_agent.py -v
+# Chạy riêng test Multi-Agent hoặc Coding Tools
+pytest tests/test_multi_agent.py -v
+pytest tests/test_coding_tools.py -v
 ```
 
 ---
 
-## 4. Chi tiết kỹ thuật
+## 4. Chi tiết kỹ thuật & Mở rộng
 
-### A. Data Contract (`agent.py`)
+### A. Cơ chế cô lập & bảo vệ của Multi-Agent v2
 
-Mỗi phản hồi của Gemini được yêu cầu xuất JSON thuần qua System Prompt (hỗ trợ tùy chọn `use_json_mode=True` nếu cần) và phải vượt qua `parse_agent_action()` → `AgentAction(BaseModel)`:
-
-**1. Gọi công cụ (`tool_call`):**
-```json
-{
-  "thought": "Cần tính tổng từ 1 đến 100 bằng công thức Gauss.",
-  "action_type": "tool_call",
-  "tool_name": "calculator",
-  "arguments": { "expression": "100 * 101 / 2" },
-  "answer": null
-}
-```
-
-**2. Trả kết quả cuối cùng (`final_answer`):**
-```json
-{
-  "thought": "Đã có đầy đủ kết quả từ tool calculator.",
-  "action_type": "final_answer",
-  "tool_name": null,
-  "arguments": {},
-  "answer": "Kết quả là 25,502,500."
-}
-```
-
-**Ràng buộc validate (`@model_validator`):**
-- `thought` bắt buộc khác rỗng (sau khi `strip()`).
-- Tự động strip markdown code fences (```` ```json ... ``` ````) nếu LLM vô tình bọc quanh JSON.
-- Tự động chuẩn hóa chuỗi rỗng `""` về `None` cho `tool_name` / `answer`.
-- `action_type == "tool_call"` ⇒ `tool_name` bắt buộc khác `None`, `answer` phải là `None`.
-- `action_type == "final_answer"` ⇒ `answer` bắt buộc khác `None`, `tool_name` phải là `None`.
-
-**Kết quả trả về (`AgentRunResult`):**
-- Gồm `task`, `final_answer`, `completed`, `iterations`, `tool_calls`, `steps: list[AgentStep]` và `stop_reason`:
-  - `"final_answer"`: hoàn thành nhiệm vụ bình thường.
-  - `"max_iterations"`: chạm trần số vòng lặp mà chưa có câu trả lời cuối.
-  - `"max_tool_calls"`: vượt hạn mức gọi tool ở vòng cuối.
-  - `"error"`: vượt ngưỡng lỗi JSON/tool liên tiếp hoặc lỗi API không thể khắc phục.
-
----
-
-### B. Memory & Multi-turn Formatter (`memory.py`)
-
-`Memory` tách biệt rõ 2 tầng:
-
-1. **Lưu trữ có cấu trúc (`MemoryEntry`)**: gồm 5 loại sự kiện `user_task`, `assistant_action`, `observation`, `error`, `final_answer` kèm `metadata` và `timestamp` (UTC). Hàm `get_entries()` trả bản sao để tránh mutate ngoài ý muốn.
-2. **Chuyển đổi sang ngữ cảnh Gemini (`to_llm_messages()`)**:
-   - `user_task`, `observation`, `error` → role `"user"`.
-   - `assistant_action` → role `"model"` (JSON gốc model vừa phát ra).
-   - Tự động bỏ qua `final_answer` đứng ngay sau `assistant_action(final_answer)` để tránh lặp context cho LLM (vẫn giữ nguyên trong `get_entries()`).
-   - Tự động gộp các message liên tiếp cùng role (vd: `user_task` + `error` khi parse JSON thất bại ở lượt đầu) nhằm đảm bảo luôn tuân thủ quy tắc luân phiên `user` / `model` của Gemini API.
-
----
-
-### C. Chi tiết 3 Built-in Tools & Bảo mật (`tools.py`)
-
-Tất cả `input_schema` đều bật `ConfigDict(extra="forbid")` để chặn ngay nếu LLM tự bịa tên tham số sai.
-
-| Tool | Input Schema | Output | Cơ chế an toàn |
-|---|---|---|---|
-| `calculator` | `expression: str` (1–500 ký tự) | Chuỗi số gọn (`5050`, `0.3`, `7.14`) | **AST Evaluator thuần Python (cấm `eval()`)**: chỉ cho phép `+ - * / // % ** ()`, hằng số `pi`/`e`, hàm `abs`/`round`/`sqrt`/`min`/`max`/`pow`. Chặn > 100 AST nodes, chặn số mũ lớn (`abs(exp) > 1000` hoặc độ lớn > `10^300` như `9**9**9`), chặn boolean/chia 0/số phức. |
-| `datetime` | `timezone_name: str \| None` | JSON (`iso`, `date`, `time`, `weekday`, `timezone`) | Hỗ trợ giờ hệ thống, `UTC`/`GMT`/`Z`, offset cố định (`+07:00`, `-05:00`) và IANA timezone (`zoneinfo`). Validate biên giờ/phút chặt chẽ. |
-| `text_analyzer` | `text: str`, `top_n_words: int = 5` (1–20) | JSON (`char_count`, `char_count_no_spaces`, `word_count`, `line_count`, `sentence_count`, `top_words`, `estimated_reading_time_seconds`) | Regex Unicode (`\b\w+\b`) đếm chính xác tiếng Việt và tiếng Anh. |
-
-**Cơ chế Timeout tương thích Windows (`ToolExecutor`):**
-- Sử dụng `ThreadPoolExecutor(max_workers=1)` kết hợp `future.result(timeout=10.0)` và `executor.shutdown(wait=False, cancel_futures=True)` trong khối `finally` — đảm bảo hàm `execute()` trả lỗi timeout ngay lập tức thay vì bị block chờ thread kết thúc trên Windows.
-
----
-
-### D. Reliability & Guardrails (`llm.py` & `agent.py`)
-
-| Cơ chế | Giá trị mặc định | Hành vi chi tiết |
+| Cơ chế | Giá trị mặc định | Tác dụng |
 |---|---|---|
-| **Max iterations** | `6` | Đủ cho 5 lượt gọi tool liên tiếp + 1 lượt tổng hợp `final_answer`. |
-| **Max tool calls** | `5` | Khi chạm trần, hệ thống gửi thông báo yêu cầu LLM dừng gọi tool và tổng hợp `final_answer`. |
-| **Tool timeout** | `10.0s` | Trả về `ToolResult(success=False, error="...timed out...")` để LLM xử lý tiếp. |
-| **API request timeout** | `30.0s` | Truyền vào `types.HttpOptions(timeout=30000)` (ms) của `google-genai`. |
-| **API retry backoff** | `2` lần retry (tổng 3 lần thử) | Exponential backoff (`1s → 2s`) cho lỗi tạm thời (`408`, `429`, `500`, `502`, `503`, `504`, timeout/lỗi mạng). **Fail-fast không retry** với lỗi cố định (`400`, `401`, `403`, `404`). |
-| **Self-correction (JSON lỗi)** | Tối đa `2` lần liên tiếp | Đưa `ActionParseError` vào `Memory` (`source="action_parser"`) để LLM tự sửa JSON ở lượt kế tiếp; reset về 0 ngay khi parse hợp lệ. |
-| **Self-correction (Tool lỗi)** | Tối đa `3` lần liên tiếp | Đưa lỗi tool vào `Memory` (`source="tool_execution"`) để LLM điều chỉnh tham số/công thức; dừng an toàn nếu lặp lỗi 3 lần liên tiếp. |
-| **Tool permissions** | Allowlist (`ToolRegistry`) | Từ chối mọi tool chưa đăng ký, cấm thực thi mã Python tùy ý. |
+| **Context Isolation (`SubAgentTool`)** | `max_summary_chars = 4000` | Mỗi lần Con chạy đều có `Memory` mới tinh; chỉ trả bản tóm tắt gọn (`SubAgentReport`) về cho Cha. |
+| **ExecutionBudget** | `max_depth = 2`, `max_total_llm_calls = 25` | Dùng chung cho cả cây Cha + Con: chặn vòng gọi chéo (`A → B → A`), chặn gọi quá sâu và khống chế tổng lượt gọi API. |
+| **WorkspaceGuard** | Khóa trong `--workspace` | Dùng `Path.resolve().is_relative_to(root)`: chặn `../`, đường dẫn tuyệt đối ngoài sandbox, `.git/`, `.env*`, `*.key`, `*.pem`, `credentials.json`. |
+| **Permission Tiers + HITL** | `READ_ONLY` tự chạy; `WRITE`/`EXECUTE` hỏi `[y/N]` | Người dùng nhìn rõ Agent nào sắp sửa file gì / chạy lệnh gì trước khi cho phép (`--auto-approve` để tắt trong sandbox). |
+| **Safe Command Allowlist** | `shell=False`, timeout `15s` | Chỉ cho `pytest`, `python -m pytest/unittest`, `python <script.py>` trong sandbox, `git status/diff/log`; chặn `;`, `&&`, `|`, `>`, `python -c`, `rm`, `git push/reset`. |
+| **LLM Reliability (`llm.py`)** | timeout `30s`, `2` retries backoff | Tự retry lỗi tạm (`408/429/5xx`, timeout, `MALFORMED_RESPONSE`); fail-fast lỗi cố định (`400/401/403/404`). |
 
 ---
 
-### E. Lịch sử phát triển & Lộ trình nâng cấp
+### B. Cách tự thêm Tool xịn mới vào `toolkit/` (Scale dễ dàng)
 
-**Hoàn thành NOVA v1.0 (`tag: v1.0.0`):**
-- `feat/stage-1-contract-prompt` — `AgentAction`, `prompts.py`, `LLMClient` & `GeminiLLM`
-- `feat/stage-2-memory` — `MemoryEntry`, `Memory` & Gemini multi-turn formatter
-- `feat/stage-3-tools` — `Tool`, `ToolRegistry`, `ToolExecutor` & 3 built-in tools
-- `feat/stage-4-agent-loop` — `NovaAgent` multi-step loop & Rich CLI
-- `feat/stage-5-reliability` — Retry backoff, self-correction & guardrails
-- `test/stage-6-tests-docs` — 71 offline Pytest tests & tài liệu v1.0
+Để mở rộng NOVA thêm khả năng mới (vd: Web Search, Git Commit, SQL Read-only, hoặc MCP Adapter), chỉ cần **2 bước** mà không sửa lõi `agent.py`:
 
-**Định hướng tiếp theo (chưa triển khai trong v1.0):**
-- **NOVA v2 – Persistent Agent**: Persistent Memory (SQLite/PostgreSQL), Task Planning, quản lý tool động.
-- **NOVA v3 – Advanced Agent**: RAG, MCP (Model Context Protocol), Human-in-the-loop, Evaluation harness.
-- **NOVA v4 – Multi-Agent**: Multi-Agent Coordination, Delegation, Workflow orchestration.
+```python
+from pydantic import BaseModel, ConfigDict, Field
+from tools import PermissionLevel, Tool
+
+
+class MyToolInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(..., min_length=1, description="Input query.")
+
+
+class MyCustomTool(Tool):
+    name = "my_custom_tool"
+    description = "Describe clearly what this tool does."
+    input_schema = MyToolInput
+    permission = PermissionLevel.READ_ONLY  # hoặc WRITE / EXECUTE
+    requires_approval = False               # đặt True nếu muốn hỏi [y/N]
+
+    def execute(self, params: BaseModel) -> str:
+        assert isinstance(params, MyToolInput)
+        return f"Result for: {params.query}"
+```
+
+Sau đó đăng ký `registry.register(MyCustomTool())` vào đúng Agent Con phụ trách (hoặc tạo hẳn 1 Agent Con mới rồi bọc bằng `SubAgentTool` gắn vào `ManagerAgent`). Toàn bộ validation, timeout, HITL, budget và hiển thị Rich Tree sẽ tự động hoạt động!
+
+---
+
+### C. Lịch sử phiên bản & Định hướng tiếp theo
+
+- **`v1.0.0`**: Single Agent Core (`prompts`, `llm`, `memory`, `tools`, `agent`, `main`) + 71 offline tests.
+- **`v2.0.0`**: Multi-Agent Cha–Con (`Manager` + 4 Specialists), `SubAgentTool`, `WorkspaceGuard`, 5 Coding Tools, `RunSafeCommandTool`, HITL `[y/N]`, Rich Tree CLI & full offline test suite.
+- **Định hướng tiếp theo (v2.1 / v3.0)**: Persistent Memory (SQLite), Context Compaction cho phiên chạy dài, Web Search tool, và MCP Client Adapter trong `toolkit/`.
