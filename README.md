@@ -3,6 +3,15 @@
 > Tự xây dựng hệ thống **AI Agent từ con số 0** bằng **Python 3.12+** và **Google Gemini API (`google-genai`)** — không sử dụng LangChain, LangGraph hay framework Agent có sẵn.
 > Hỗ trợ cả **v1.0 (Single Agent)** để học trọn lõi Agent Loop và **v2.0 (Multi-Agent Cha – Con)** chuyên cho **Coding & Automation an toàn** trong sandbox.
 
+> [!WARNING]
+> **Cảnh báo & Lưu ý an toàn trước khi pull về chạy thử**
+>
+> 1. **Mục đích học tập & thử nghiệm (Không dùng bừa cho Production)**: NOVA là dự án nghiên cứu kiến trúc AI Agent từ lõi (v1–v2). LLM có thể suy luận sai hoặc tạo code chưa hoàn hảo — luôn tự kiểm tra lại kết quả trước khi sử dụng thực tế.
+> 2. **An toàn thư mục làm việc (`--workspace`)**: Chế độ Multi-Agent có quyền tạo/sửa file và chạy lệnh kiểm thử (`pytest`, `python`, `git`). Luôn chạy thử trong thư mục mặc định `./sandbox` — **không trỏ `--workspace` vào thư mục chứa dữ liệu quan trọng hoặc dự án chưa commit/backup Git**.
+> 3. **Duyệt thủ công HITL (`[y/N]`)**: Mặc định NOVA dừng lại hỏi xác nhận trước mọi thao tác `WRITE` và `EXECUTE`. Chỉ dùng cờ `--auto-approve` trong sandbox hoàn toàn tách biệt; **không nên tự ý gỡ bỏ `WorkspaceGuard`, allowlist lệnh hay `ExecutionBudget`** khi chưa chạy trong Docker/VM cô lập.
+> 4. **Tránh lạm dụng & test quá tải (API Key & Quota)**: Không bao giờ commit file `.env`. Chế độ Multi-Agent gọi nhiều lượt Gemini trong 1 nhiệm vụ (mặc định giới hạn tối đa `25` lượt/task qua `ExecutionBudget`) — tránh chạy vòng lặp stress-test liên tục với API thật gây cạn quota hoặc phát sinh chi phí ngoài ý muốn.
+> 5. **Chạy kiểm thử offline trước**: Luôn ưu tiên chạy `pytest -v` trước (119 test cases chạy 100% offline với mock LLM, không cần API key và không tốn quota) để kiểm tra môi trường trước khi chạy live.
+
 ---
 
 ## Mục lục
