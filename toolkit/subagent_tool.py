@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -44,6 +43,15 @@ class SubAgentReport(BaseModel):
     summary: str
     iterations: int
     tool_calls: int
+
+    def to_observation_text(self) -> str:
+        """Định dạng báo cáo gọn sạch (tránh double-escape JSON gây nhiễu cho LLM Cha)."""
+        status = "completed" if self.completed else f"stopped ({self.stop_reason})"
+        return (
+            f"Sub-agent '{self.agent_name}' {status} "
+            f"(iterations={self.iterations}, tool_calls={self.tool_calls}).\n"
+            f"Summary: {self.summary}"
+        )
 
 
 def _truncate_text(text: str, max_chars: int) -> str:
@@ -129,4 +137,4 @@ class SubAgentTool(Tool):
             iterations=result.iterations,
             tool_calls=result.tool_calls,
         )
-        return json.dumps(report.model_dump(), ensure_ascii=False)
+        return report.to_observation_text()

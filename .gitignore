@@ -1,6 +1,4 @@
-# ==========================================
 # Secrets & Environment Variables (CRITICAL)
-# ==========================================
 .env
 .env.*
 !.env.example
@@ -14,18 +12,14 @@ credentials.json
 *client_secret*.json
 *service-account*.json
 
-# ==========================================
 # Python Virtual Environments
-# ==========================================
 .venv/
 venv/
 env/
 ENV/
 .virtualenv/
 
-# ==========================================
 # Python Bytecode, Cache & Packaging
-# ==========================================
 __pycache__/
 *.py[cod]
 *$py.class
@@ -41,9 +35,7 @@ wheels/
 pip-wheel-metadata/
 .installed.cfg
 
-# ==========================================
 # Testing, Coverage & Static Analysis
-# ==========================================
 .pytest_cache/
 .coverage
 .coverage.*
@@ -58,9 +50,7 @@ coverage.xml
 .dmypy.json
 dmypy.json
 
-# ==========================================
 # Logs, Local Data & Temporary Files
-# ==========================================
 *.log
 logs/
 *.tmp
@@ -75,9 +65,7 @@ sandbox/
 *.sqlite
 *.sqlite3
 
-# ==========================================
 # IDEs & Editors
-# ==========================================
 .vscode/
 .idea/
 *.iml
@@ -85,9 +73,7 @@ sandbox/
 .spyderproject
 .spyproject
 
-# ==========================================
 # OS-Generated Files
-# ==========================================
 # Windows
 Thumbs.db
 Thumbs.db:encryptable

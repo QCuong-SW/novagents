@@ -18,9 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-# ==============================================================================
 # Core Tool Models & Interfaces
-# ==============================================================================
 
 
 class PermissionLevel(str, Enum):
@@ -258,9 +256,7 @@ class ToolExecutor:
             executor.shutdown(wait=False, cancel_futures=True)
 
 
-# ==============================================================================
 # Tool 1: Calculator (Safe AST Evaluator - NO eval())
-# ==============================================================================
 
 _MAX_AST_NODES = 100
 _MAX_EXPONENT = 1000
@@ -440,9 +436,7 @@ class CalculatorTool(Tool):
         return _format_number(value)
 
 
-# ==============================================================================
 # Tool 2: DateTime
-# ==============================================================================
 
 _UTC_OFFSET_RE = re.compile(r"^([+-])(\d{2}):?(\d{2})$")
 
@@ -508,9 +502,7 @@ class DateTimeTool(Tool):
         return json.dumps(payload, ensure_ascii=False)
 
 
-# ==============================================================================
 # Tool 3: Text Analyzer
-# ==============================================================================
 
 _WORD_RE = re.compile(r"\b\w+\b", re.UNICODE)
 _SENTENCE_SPLIT_RE = re.compile(r"[.!?]+")
@@ -568,9 +560,7 @@ class TextAnalyzerTool(Tool):
         return json.dumps(payload, ensure_ascii=False)
 
 
-# ==============================================================================
 # Default Registry Factory
-# ==============================================================================
 
 
 def create_default_registry() -> ToolRegistry:

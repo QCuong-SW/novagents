@@ -15,9 +15,7 @@ _MAX_FILE_BYTES = 512 * 1024  # 512 KB
 _MAX_READ_LINES = 300
 
 
-# ==============================================================================
 # 1. list_files (READ_ONLY)
-# ==============================================================================
 
 
 class ListFilesInput(BaseModel):
@@ -97,9 +95,7 @@ class ListFilesTool(Tool):
         return json.dumps(payload, ensure_ascii=False)
 
 
-# ==============================================================================
 # 2. read_file (READ_ONLY)
-# ==============================================================================
 
 
 class ReadFileInput(BaseModel):
@@ -173,9 +169,7 @@ class ReadFileTool(Tool):
         return header + "\n" + "\n".join(numbered)
 
 
-# ==============================================================================
 # 3. search_code (READ_ONLY)
-# ==============================================================================
 
 
 class SearchCodeInput(BaseModel):
@@ -273,9 +267,7 @@ class SearchCodeTool(Tool):
         return json.dumps(payload, ensure_ascii=False)
 
 
-# ==============================================================================
 # 4. write_file (WRITE + HITL Approval)
-# ==============================================================================
 
 
 class WriteFileInput(BaseModel):
@@ -327,9 +319,7 @@ class WriteFileTool(Tool):
         return json.dumps(payload, ensure_ascii=False)
 
 
-# ==============================================================================
 # 5. edit_file (WRITE + HITL Approval)
-# ==============================================================================
 
 
 class EditFileInput(BaseModel):
