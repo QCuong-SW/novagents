@@ -43,9 +43,7 @@ class FakeLLM:
         return item
 
 
-# ==============================================================================
 # Stage 1: AgentAction Contract & Prompts Tests
-# ==============================================================================
 
 
 class TestAgentActionContract:
@@ -108,9 +106,7 @@ class TestAgentActionContract:
         assert "No external tools are currently registered" not in with_tools
 
 
-# ==============================================================================
 # Stage 2: Memory Tests
-# ==============================================================================
 
 
 class TestMemory:
@@ -152,9 +148,7 @@ class TestMemory:
         assert "[ERROR] (action_parser)" in messages[0].content
 
 
-# ==============================================================================
 # Stage 5: GeminiLLM Config & Retry Tests
-# ==============================================================================
 
 
 class TestGeminiLLMReliability:
@@ -227,9 +221,7 @@ class TestGeminiLLMReliability:
         assert client._client.models.generate_content.call_count == 1
 
 
-# ==============================================================================
 # Stage 4 & 5: NovaAgent Loop, Multi-step & Guardrail Tests
-# ==============================================================================
 
 
 class TestNovaAgentLoop:
@@ -484,9 +476,7 @@ class TestNovaAgentLoop:
         assert "503 Service Unavailable" in result.final_answer
 
 
-# ==============================================================================
 # Rich CLI Smoke Test
-# ==============================================================================
 
 
 class TestRichCLI:

@@ -18,9 +18,7 @@ from tools import (
 )
 
 
-# ==============================================================================
 # CalculatorTool & AST Security Tests
-# ==============================================================================
 
 
 class TestCalculatorTool:
@@ -83,9 +81,7 @@ class TestCalculatorTool:
         assert "Invalid arguments" in result.error
 
 
-# ==============================================================================
 # DateTimeTool Tests
-# ==============================================================================
 
 
 class TestDateTimeTool:
@@ -115,9 +111,7 @@ class TestDateTimeTool:
         assert result.error is not None
 
 
-# ==============================================================================
 # TextAnalyzerTool Tests
-# ==============================================================================
 
 
 class TestTextAnalyzerTool:
@@ -149,9 +143,7 @@ class TestTextAnalyzerTool:
         )
 
 
-# ==============================================================================
 # ToolRegistry & ToolExecutor Tests
-# ==============================================================================
 
 
 class _SlowInput(BaseModel):

@@ -37,9 +37,7 @@ _AGENT_COLORS: dict[str, str] = {
 }
 
 
-# ==============================================================================
 # Single-Agent (v1) Renderers & Helpers (Backward-Compatible)
-# ==============================================================================
 
 
 def render_banner(console: Console, model: str, tool_names: list[str]) -> None:
@@ -149,9 +147,7 @@ def create_agent() -> tuple[NovaAgent, str]:
     return agent, llm.model
 
 
-# ==============================================================================
 # Multi-Agent (v2) Tree Renderers, HITL Approval & Factory
-# ==============================================================================
 
 
 def _truncate_preview(text: str, limit: int = 400) -> str:
@@ -348,9 +344,7 @@ def create_multi_agent_cli(
     return system, manager_llm.model, worker_llm.model
 
 
-# ==============================================================================
 # CLI Argument Parser & Entry Point
-# ==============================================================================
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
