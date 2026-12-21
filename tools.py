@@ -12,6 +12,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime, timedelta, timezone
+from enum import Enum
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,6 +21,36 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 # ==============================================================================
 # Core Tool Models & Interfaces
 # ==============================================================================
+
+
+class PermissionLevel(str, Enum):
+    """Phân tầng quyền hạn cho từng Tool để kiểm soát an toàn và HITL."""
+
+    READ_ONLY = "read_only"
+    WRITE = "write"
+    EXECUTE = "execute"
+
+
+class ApprovalRequest(BaseModel):
+    """Yêu cầu xin duyệt từ người dùng (Human-in-the-Loop) trước khi chạy tool nhạy cảm."""
+
+    agent_name: str = "nova"
+    tool_name: str
+    permission: PermissionLevel
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+ApprovalHandler = Callable[[ApprovalRequest], bool]
+
+
+class ToolExecutionContext(BaseModel):
+    """Ngữ cảnh thực thi được Agent truyền xuống Tool (hỗ trợ SubAgentTool & HITL)."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    agent_name: str = "nova"
+    budget: Any = None
+    on_event: Any = None
 
 
 class ToolResult(BaseModel):
@@ -37,10 +68,21 @@ class Tool(ABC):
     name: str
     description: str
     input_schema: type[BaseModel]
+    permission: PermissionLevel = PermissionLevel.READ_ONLY
+    requires_approval: bool = False
+    bypass_timeout: bool = False
 
     @abstractmethod
     def execute(self, params: BaseModel) -> str:
         """Thực thi logic chính của tool sau khi tham số đã được Pydantic validate."""
+
+    def execute_with_context(
+        self,
+        params: BaseModel,
+        context: ToolExecutionContext | None = None,
+    ) -> str:
+        """Hook thực thi nhận thêm ngữ cảnh (SubAgentTool override hàm này; tool thường giữ nguyên execute)."""
+        return self.execute(params)
 
     def to_prompt_spec(self) -> str:
         """Xuất mô tả tool kèm JSON schema của tham số để đưa vào System Prompt."""
@@ -88,25 +130,31 @@ class ToolRegistry:
 
 
 class ToolExecutor:
-    """Validate arguments theo Pydantic schema và thực thi tool với giới hạn timeout."""
+    """Validate arguments theo Pydantic schema, kiểm duyệt HITL và thực thi tool có timeout."""
 
     def __init__(
         self,
         registry: ToolRegistry,
         *,
         timeout_seconds: float = 10.0,
+        approval_handler: ApprovalHandler | None = None,
+        auto_approve: bool = False,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive.")
         self.registry = registry
         self.timeout_seconds = timeout_seconds
+        self.approval_handler = approval_handler
+        self.auto_approve = auto_approve
 
     def execute(
         self,
         tool_name: str,
         arguments: dict[str, Any] | None = None,
+        *,
+        context: ToolExecutionContext | None = None,
     ) -> ToolResult:
-        """Thực thi một tool an toàn: kiểm tra allowlist -> validate input -> chạy có timeout."""
+        """Thực thi một tool an toàn: allowlist -> validate input -> HITL approval -> timeout."""
         cleaned_name = (tool_name or "").strip()
         tool = self.registry.get(cleaned_name)
         if tool is None:
@@ -137,8 +185,54 @@ class ToolExecutor:
                 error=f"Invalid arguments for tool '{tool.name}': {exc}",
             )
 
+        if tool.requires_approval and not self.auto_approve:
+            if self.approval_handler is None:
+                return ToolResult(
+                    tool_name=tool.name,
+                    success=False,
+                    error=(
+                        f"Tool '{tool.name}' ({tool.permission.value}) requires user approval, "
+                        "but no approval handler is configured."
+                    ),
+                )
+            request = ApprovalRequest(
+                agent_name=context.agent_name if context is not None else "nova",
+                tool_name=tool.name,
+                permission=tool.permission,
+                arguments=validated_params.model_dump(),
+            )
+            try:
+                approved = bool(self.approval_handler(request))
+            except Exception as exc:
+                return ToolResult(
+                    tool_name=tool.name,
+                    success=False,
+                    error=f"Approval handler failed for tool '{tool.name}': {exc}",
+                )
+            if not approved:
+                return ToolResult(
+                    tool_name=tool.name,
+                    success=False,
+                    error=f"Execution of tool '{tool.name}' was denied by user.",
+                )
+
+        if tool.bypass_timeout:
+            try:
+                output = tool.execute_with_context(validated_params, context)
+                return ToolResult(
+                    tool_name=tool.name,
+                    success=True,
+                    output=str(output),
+                )
+            except Exception as exc:
+                return ToolResult(
+                    tool_name=tool.name,
+                    success=False,
+                    error=f"Tool '{tool.name}' execution failed: {exc}",
+                )
+
         executor = ThreadPoolExecutor(max_workers=1)
-        future = executor.submit(tool.execute, validated_params)
+        future = executor.submit(tool.execute_with_context, validated_params, context)
         try:
             output = future.result(timeout=self.timeout_seconds)
             return ToolResult(
